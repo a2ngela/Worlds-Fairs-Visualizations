@@ -1,0 +1,171 @@
+---
+title: "Project 3"
+format:
+  typst:
+    fig-format: png
+    fig-dpi: 300
+    fig-width: 6
+    fig-height: 4
+---
+
+```{r}
+#| echo: false
+#| message: false
+# !! Do not edit this code chunk !!
+library(tidyverse)
+library(patchwork)
+```
+
+**Introduction:** 
+We will be working with the `worlds_fairs` dataset. A world's fair is a global exhibition to showcase the achievements of nations, and are held in different parts of the world for a few months at a time. 
+To answer the questions, we will look at the start year(`start_year`), start month(`start_month`), end year(`end_year`), end month(`end_month`), type of expo(`category`), and country that the fair was held in(`country`). The start/end year/month are given as integers, the type of expo is given as a character (either specialized expo or world expo), and the country is given as a character.
+
+**Question:** 
+How does the category of fair affect aspects of how it is held? 
+
+**Approach:** 
+I did a principal component analysis (PCA) to see how the variables correlate with one another and vizualize the data.  
+For my first plot, I wanted to see the relationship between the type of fair and how long it was open. I used a a sina plot(`geom_sina()`) overlaid on top of violins(`geom_violin()`), so that you can see the distribution of the data along with the individual data points.   
+For my second plot, I looked at the distribution of countries that held each type of fair using a bar plot(`geom_bar()`). I used this specific function to count the number of times each country held a fair and faceted by the type of expo.  
+
+**Analysis:**
+
+```{r}
+#| message: false
+# load dataset
+worlds_fairs <- readr::read_csv('https://raw.githubusercontent.com/rfordatascience/tidytuesday/main/data/2024/2024-08-13/worlds_fairs.csv')
+
+# data wrangling
+worlds_fairs <- worlds_fairs |>
+  # new variable for the number of months the fair was open (including both start and end month) 
+  mutate(
+    months_open = ifelse(start_year == end_year, end_month - start_month + 1, (12 - start_month) + end_month + 1)
+    )
+```
+
+```{r}
+#| fig-width: 10
+#| fig-height: 10
+#| out-width: "100%"
+#| message: FALSE
+library(patchwork)
+library(broom)
+
+pca_fit <- worlds_fairs |> 
+  select(where(is.numeric)) |> 
+  na.omit() |>
+  scale() |>                   
+  prcomp()
+
+# PCA rotation matrix
+arrow_style <- arrow(
+  angle = 20, length = grid::unit(8, "pt"),
+  ends = "first", type = "closed"
+)
+p1 <- pca_fit |>
+  # extract rotation matrix
+  tidy(matrix = "rotation") |>
+  pivot_wider(
+    names_from = "PC", values_from = "value",
+    names_prefix = "PC"
+  ) |>
+  ggplot(aes(PC1, PC2)) +
+  geom_segment(
+    xend = 0, yend = 0,
+    arrow = arrow_style
+  ) +
+  geom_text(aes(label = column), hjust = 1.1) +
+  coord_fixed(
+    xlim = c(-1.5, 0.5),
+    ylim = c(-1, 1) 
+  )
+
+# plot for PCA
+p2 <- pca_fit |>
+  augment(worlds_fairs) |>
+  ggplot(aes(.fittedPC1, .fittedPC2)) +
+  geom_point(aes(color = category), size = 2.5) + 
+  scale_color_manual(
+    values = c(
+      "Specialised Expo" = "#CC79A7",
+      "World Expo" = "#56B4E9"
+    )
+  )
+
+# variation explained graph
+p3 <- pca_fit |>
+  # extract eigenvalues
+  tidy(matrix = "eigenvalues") |>
+  ggplot(aes(PC, percent)) + 
+  geom_col(fill = "slategray1") + 
+  scale_x_continuous(
+    # create one axis tick per PC
+    breaks = 1:8
+  ) +
+  scale_y_continuous(
+    name = "variance explained",
+    # format y axis ticks as percent values
+    label = scales::label_percent(accuracy = 1)
+  )
+
+
+# place plots next to each other
+(p1 | p2) / p3 +
+  plot_annotation(
+   tag_levels = "a"
+  ) &
+  theme_bw() + 
+  theme(
+    text = element_text(size = 15),
+    axis.text = element_text(size = 15),
+  )
+```
+
+```{r}
+#| fig-width: 6
+#| fig-height: 5
+#| out-width: "75%"
+#| warning: FALSE
+library(ggforce) # for geom_sina
+ggplot(worlds_fairs, aes(x=category, y=months_open)) +
+  geom_violin(fill="slategray1", color = NA) +
+  geom_sina(size=0.75) + 
+  scale_x_discrete(
+    name = NULL
+  ) +
+  scale_y_continuous(
+    name = "Months Open"
+  ) +
+  theme_bw() +
+  theme(
+    # change text size and color
+    text = element_text(size = 15),
+    axis.text = element_text(color = "black", size = 15)
+  )
+```
+
+```{r}
+#| fig-width: 10
+#| fig-height: 7
+#| out-width: "100%"
+ggplot(worlds_fairs, aes(y=fct_rev(fct_infreq(country)))) +
+  geom_bar(fill = "slategray1") +
+  facet_wrap(~category) + 
+  scale_y_discrete(
+    name = NULL
+  ) + 
+  scale_x_continuous(
+    name = "Total Number of Expos Held"
+  ) + 
+  theme_bw() +
+  # change text size and color
+  theme(
+    text = element_text(size = 15),
+    axis.text = element_text(size = 15),
+  )
+```
+
+**Discussion:**
+The PCA plot b, shows the distribution of the two types of fairs, with the world expo points being slightly shifted towards the top right. However, there are not many data points, and they have a good amount of overlap, so this plot cannot tell us much about the data. There are no arrows from the rotation plot(a) that match with the shifts in plot b, so this PCA does not tell us much about the data.   
+The second plot shows us that specialized expos run for a shorter time than world expos, which can run for even longer and vary more in duration. This makes sense because by definition, world expos last a longer amount of time than specialized expos and happen less often. There are a couple of outliers in the world expo side, which could be from fairs from the past when there were less standardized rules or special situations.   
+The third plot shows that overall the country who holds the most expos are the United States, France, Italy, and Belgium. There are a number of countries tied at the bottom with only 1 expo held. From the countries at the top, we can see that countries such as Italy, Bulgaria, Sweden, and West Germany hold more specialized expos, while countries such as the US, France, and Belgium hold more world expos. This could be due to their location and connections with neighboring countries, allowing them to hold larger expos and invite more countries, which is generally true of world expos.   
